@@ -15,6 +15,12 @@ const routes = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/user-admin',
+    name: 'UserAdmin',
+    component: () => import('@/views/UserAdmin.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true }
+  },
+  {
     path: '/login',
     name: 'Login',
     component: () => import('@/views/AuthPage.vue'),
@@ -37,6 +43,11 @@ router.beforeEach(async (to, from, next) => {
   if (to.meta.requiresAuth) {
     if (!userStore.isLoggedIn) {
       next({ name: 'Login', query: { redirect: to.fullPath } })
+      return
+    }
+    
+    if (to.meta.requiresAdmin && userStore.user?.roleType !== 1) {
+      next({ name: 'Seckill' })
       return
     }
   }

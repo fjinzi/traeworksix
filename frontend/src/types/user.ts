@@ -36,3 +36,34 @@ export const RoleTypeText: Record<number, string> = {
   0: '普通用户',
   1: '管理员'
 }
+
+export interface UserQueryParams {
+  username?: string
+  nickname?: string
+  roleType?: number
+  page?: number
+  pageSize?: number
+}
+
+export interface UserCreateRequest {
+  username: string
+  password: string
+  nickname?: string
+  email?: string
+  phone?: string
+  roleType?: number
+}
+
+export interface PageResult<T> {
+  records: T[]
+  total: number
+  pages: number
+  current: number
+  size: number
+}
+
+export interface Result<T> {
+  success: boolean
+  message: string
+  data: T
+}

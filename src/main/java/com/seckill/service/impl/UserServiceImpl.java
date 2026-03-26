@@ -1,8 +1,13 @@
 package com.seckill.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.seckill.dto.PageResult;
+import com.seckill.dto.UserCreateDTO;
 import com.seckill.dto.UserInfoDTO;
 import com.seckill.dto.UserLoginDTO;
+import com.seckill.dto.UserQueryDTO;
 import com.seckill.dto.UserRegisterDTO;
 import com.seckill.entity.User;
 import com.seckill.mapper.UserMapper;
@@ -14,8 +19,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -96,6 +104,98 @@ public class UserServiceImpl implements UserService {
         queryWrapper.eq(User::getUsername, username);
         queryWrapper.eq(User::getIsDeleted, 0);
         return userMapper.selectCount(queryWrapper) > 0;
+    }
+
+    @Override
+    public PageResult<UserInfoDTO> listUsers(UserQueryDTO query) {
+        Page<User> page = new Page<>(query.getPage(), query.getPageSize());
+        
+        LambdaQueryWrapper<User> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(User::getIsDeleted, 0);
+        
+        if (StringUtils.hasText(query.getUsername())) {
+            queryWrapper.like(User::getUsername, query.getUsername());
+        }
+        if (StringUtils.hasText(query.getNickname())) {
+            queryWrapper.like(User::getNickname, query.getNickname());
+        }
+        if (query.getRoleType() != null) {
+            queryWrapper.eq(User::getRoleType, query.getRoleType());
+        }
+        
+        queryWrapper.orderByDesc(User::getCreateTime);
+        
+        Page<User> result = userMapper.selectPage(page, queryWrapper);
+        
+        List<UserInfoDTO> dtoList = result.getRecords().stream()
+                .map(user -> buildUserInfoDTO(user, null))
+                .collect(Collectors.toList());
+        
+        return PageResult.of(dtoList, result.getTotal(), result.getCurrent(), result.getSize());
+    }
+
+    @Override
+    public UserInfoDTO createUser(UserCreateDTO dto) {
+        log.info("管理员创建用户：username={}", dto.getUsername());
+        
+        if (checkUsernameExists(dto.getUsername())) {
+            throw new RuntimeException("用户名已存在");
+        }
+
+        User user = new User();
+        user.setUsername(dto.getUsername());
+        user.setPassword(passwordEncoder.encode(dto.getPassword()));
+        user.setNickname(StringUtils.hasText(dto.getNickname()) ? dto.getNickname() : dto.getUsername());
+        user.setEmail(dto.getEmail());
+        user.setPhone(dto.getPhone());
+        user.setRoleType(dto.getRoleType() != null ? dto.getRoleType() : 0);
+        user.setCreateTime(LocalDateTime.now());
+        user.setUpdateTime(LocalDateTime.now());
+        user.setIsDeleted(0);
+
+        userMapper.insert(user);
+        log.info("用户创建成功，userId={}", user.getId());
+
+        return buildUserInfoDTO(user, null);
+    }
+
+    @Override
+    public boolean deleteUser(Long userId) {
+        log.info("逻辑删除用户：userId={}", userId);
+        
+        User user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new RuntimeException("用户不存在");
+        }
+        
+        if (user.getRoleType() == 1) {
+            Long adminCount = userMapper.selectCount(
+                new LambdaQueryWrapper<User>()
+                    .eq(User::getRoleType, 1)
+                    .eq(User::getIsDeleted, 0)
+            );
+            if (adminCount <= 1) {
+                throw new RuntimeException("不能删除最后一个管理员账户");
+            }
+        }
+
+        LambdaUpdateWrapper<User> updateWrapper = new LambdaUpdateWrapper<>();
+        updateWrapper.eq(User::getId, userId)
+                .set(User::getIsDeleted, 1)
+                .set(User::getUpdateTime, LocalDateTime.now());
+        
+        return userMapper.update(null, updateWrapper) > 0;
+    }
+
+    @Override
+    public User getById(Long userId) {
+        return userMapper.selectById(userId);
+    }
+
+    @Override
+    public boolean isAdmin(Long userId) {
+        User user = userMapper.selectById(userId);
+        return user != null && user.getIsDeleted() == 0 && user.getRoleType() == 1;
     }
 
     private UserInfoDTO buildUserInfoDTO(User user, String token) {

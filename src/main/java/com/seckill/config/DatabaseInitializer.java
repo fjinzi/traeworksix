@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -18,10 +19,13 @@ public class DatabaseInitializer implements CommandLineRunner {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
     @Override
     public void run(String... args) {
         try {
             fixUserTable();
+            initAdminUser();
         } catch (Exception e) {
             log.error("数据库初始化失败", e);
         }
@@ -91,6 +95,29 @@ public class DatabaseInitializer implements CommandLineRunner {
             } catch (Exception e2) {
                 log.error("创建表失败: {}", e2.getMessage());
             }
+        }
+    }
+
+    private void initAdminUser() {
+        try {
+            Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_user WHERE username = 'admin' AND is_deleted = 0",
+                Integer.class
+            );
+            
+            if (count != null && count == 0) {
+                String encodedPassword = passwordEncoder.encode("admin123");
+                jdbcTemplate.update(
+                    "INSERT INTO sys_user (username, password, nickname, role_type, create_time, update_time, is_deleted) " +
+                    "VALUES ('admin', ?, '管理员', 1, NOW(), NOW(), 0)",
+                    encodedPassword
+                );
+                log.info("默认管理员用户创建成功: admin/admin123");
+            } else {
+                log.info("管理员用户已存在，跳过初始化");
+            }
+        } catch (Exception e) {
+            log.error("初始化管理员用户失败: {}", e.getMessage());
         }
     }
 }
